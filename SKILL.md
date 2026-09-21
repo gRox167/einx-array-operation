@@ -1,6 +1,6 @@
 ---
 name: einx
-description: Use when writing, refactoring, debugging, or reviewing Python tensor code that uses einx 0.4.x across NumPy, PyTorch, JAX, TensorFlow, MLX, Tinygrad, or the Python Array API. Translates reshape/permute/einsum/einops/vmap/gather/scatter/reduction/sort code into einx expressions, selects backends, adapts custom operations, and fixes shape, bracket, adapter, and axis-constraint errors.
+description: Use when writing, refactoring, debugging, or reviewing Python tensor code that uses einx 0.4.x across NumPy, PyTorch, JAX, TensorFlow, MLX, Tinygrad, or the Python Array API. Translates reshape/permute/einsum/einops/vmap/gather/scatter/reduction/sort code into einx expressions, selects backends, adapts custom operations, checks shapes with the expression solvers, and fixes shape, bracket, adapter, and axis-constraint errors.
 ---
 
 # einx
@@ -207,15 +207,25 @@ y = my_elementwise("b c, c -> b c", x, scale)
 - Decorator form works too: `@einx.jax.adapt_with_vmap` above the function definition.
 - Framework builtins without an einx entry point can be adapted directly, e.g. `einsolve = einx.jax.adapt_with_vmap(jnp.linalg.solve)`.
 
-## Shape checking
+## Shape checking and expression solvers
+
+`einx.matches`, `einx.solve_shapes` and `einx.solve_axes` solve an expression against shapes without computing anything: they select no backend, read only `.shape`, and accept `None` for unknown tensors.
 
 ```python
-assert einx.matches("b t c", x)                       # shape assertion, no computation
-shapes = einx.solve_shapes("a b, c b a", x, None, c=3)  # ((3, 4), (3, 4, 3)) with unknown 2nd tensor
-axes = einx.solve_axes("a... , c a...", x, None, c=3)   # {'a': array([3, 4]), 'c': 3}
+x = np.random.rand(3, 4)
+
+assert einx.matches("a b", x)                            # cheap shape assertion
+einx.solve_shapes("a b, c b a", x, None, c=3)            # ((3, 4), (3, 4, 3)): infer the unknown tensor
+einx.solve_axes("a..., c a...", x, None, c=3)            # {'a': array([3, 4]), 'c': 3}
+einx.solve_shapes("a b, b c", None, None, a=3, b=4, c=5) # ((3, 4), (4, 5)): no tensors needed
 ```
 
-Solvers accept `None` for unknown tensors, accept the same keyword constraints as operations, and their expression must not contain `->`.
+- Pass **input** expressions only — a `->` raises `SyntaxError`.
+- Keyword constraints apply as in operations (integral values only); conflicts raise `AxisSizeError`.
+- `matches` turns *every* failure into `False`, malformed syntax and a stray `backend=` included; call `solve_shapes`/`solve_axes` when you need the real error.
+- Numeric and `1` axes are fine for `matches`/`solve_shapes`, but `solve_axes` cannot report them (it needs axis names) and raises `ValueError`; name the axis if you need its length.
+
+The cookbook documents the remaining edge cases (ellipsis axes, compositions, and the `einx.solve`/`einx.check` aliases).
 
 ## Migration from einx < 0.4
 

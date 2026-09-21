@@ -59,20 +59,66 @@ There is no `update=`/`initial=` keyword and no `op=` parameter anywhere in 0.4.
 
 ## Expression solvers
 
-| Function | Returns | Notes |
-| --- | --- | --- |
-| `einx.matches(description, *tensors, **parameters)` | `bool` | True when shapes and constraints match. The cheapest shape assertion. |
-| `einx.solve_shapes(description, *tensors, **parameters)` | `tuple[tuple[int, ...], ...]` | Resolved shape for each input; pass `None` for unknown tensors. |
-| `einx.solve_axes(description, *tensors, **parameters)` | `Mapping[str, ArrayLike]` | Length of every axis; ellipsis axes come back as arrays. |
-| `einx.solve` | alias of `solve_axes` | Exists in the source but is not in the documented API index. |
-| `einx.check` | `None` | Deprecated: emits `DeprecationWarning`; use `einx.id` or `einx.matches`. |
+The documented solvers are `einx.solve_shapes`, `einx.solve_axes` and `einx.matches` (docs page: `api/others/solvers.html`). They solve an expression against tensor shapes without computing any operation: no backend is selected, no tensor data is read (only `.shape`), and `None` may be passed for any unknown tensor.
 
-Solver expressions must not contain `->`. Example:
+Common parameters for all three:
+
+- `description` (`str`) — comma-separated list of tensor expressions in einx notation. **Inputs only:** it must not contain `->`, otherwise `einx.errors.SyntaxError: The expression must not contain a '->' operator.` is raised.
+- `*tensors` (`Tensor`) — tensors matching the description; accepts `None` for unknown shapes.
+- `**parameters` — additional parameters that specify dimension sizes, e.g. `a=4`. They must be integral; a float constraint (`a=3.0`) fails to match. Unused integer constraints are ignored.
+
+### `einx.solve_shapes(description, *tensors, **parameters) -> tuple[tuple[int, ...], ...]`
+
+"Solve for the shapes of the einx expressions under the given constraints." Returns a tuple of shapes corresponding to the input tensors.
 
 ```python
-einx.solve_shapes("a b, c b a", x, None, c=3)   # ((3, 4), (3, 4, 3))
-einx.solve_axes("a..., c a...", x, None, c=3)   # {'a': array([3, 4]), 'c': 3}
+>>> x = np.random.rand(3, 4)
+>>> einx.solve_shapes("a b, c b a", x, None, c=3)
+((3, 4), (3, 4, 3))
+>>> einx.solve_shapes("a b, b c", None, None, a=3, b=4, c=5)   # nothing to pass in
+((3, 4), (4, 5))
 ```
+
+(The rendered docs print `((3, 4), (5, 4, 3))` for the first example — that is a documentation typo; `3` is correct.)
+
+### `einx.solve_axes(description, *tensors, **parameters) -> Mapping[str, ArrayLike]`
+
+"Solve for the length of all axes in an expression under the given constraints." Returns a mapping from axis name to length. If an axis is used with an ellipsis, its lengths are given as a list/array with one entry per repetition.
+
+```python
+>>> x = np.random.rand(3, 4)
+>>> einx.solve_axes("a b, c b a", x, None, c=3)
+{'a': 3, 'b': 4, 'c': 3}
+>>> einx.solve_axes("a..., c a...", x, None, c=3)
+{'a': array([3, 4], dtype=int32), 'c': 3}
+>>> einx.solve_axes("a (b c)", np.zeros((3, 8)), b=2)          # compositions are solved too
+{'a': 3, 'b': 2, 'c': 4}
+```
+
+Brackets in the expression are permitted and ignored while solving. Unnamed (numeric and `1`) axes are not reportable here: because the result maps axis *names* to lengths, `einx.solve_axes("a b 3", np.zeros((3, 4, 3)))` raises `ValueError: Maximum allowed dimension exceeded` even when the named axes are constrained. `solve_shapes`/`matches` do handle such expressions (`einx.matches("a b 3", np.zeros((3, 4, 3)))` is `True`; a mismatch raises `AxisSizeError`).
+
+### `einx.matches(description, *tensors, **parameters) -> bool`
+
+"Returns whether the given tensors match the einx expression description under the given constraints." `True` if they match, `False` otherwise.
+
+```python
+>>> x = np.random.rand(3, 4)
+>>> einx.matches("a b", x)
+True
+>>> einx.matches("a b c", x)
+False
+>>> einx.matches("a b, b c", x, np.zeros((4, 5)))
+True
+```
+
+`matches` is implemented as `solve_shapes` inside a bare `try/except`, so **every** failure becomes `False` — malformed syntax (`"a (b"`), rank mismatches, non-tensor arguments (lists), conflicting constraints, and even a stray `backend=...` keyword (read as an axis constraint named `backend`, which then fails). It is the right tool for assertions, but use `solve_shapes`/`solve_axes` when you need the underlying error.
+
+### Related, undocumented in the API index
+
+| Function | Behaviour |
+| --- | --- |
+| `einx.solve(description, *tensors, **parameters)` | Alias of `solve_axes`. |
+| `einx.check(description, *tensors, **parameters)` | Deprecated: emits `DeprecationWarning`; use `einx.id` or `einx.matches`. |
 
 ## Adapters
 

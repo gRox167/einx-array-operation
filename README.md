@@ -42,7 +42,7 @@ npx skills use gRox167/einx-array-operation --skill einx --agent claude-code
 - Writes vectorization expressions with correct bracket placement and axis tying, including squeezing with `1`, diagonal extraction from repeated axis names, and implicit outputs.
 - Translates framework calls (`reshape`, `transpose`, `einsum`, `matmul`, `torch.gather`, `scatter`, stacked `vmap`, `einops.rearrange`/`reduce`/`pack`, ...) into einx.
 - Handles axis constraints, flattened `(a b)` and concatenated `(a + b)` compositions, composable ellipses (`s...`), numeric axes, nested `,`/`->`, and tensor factories.
-- Covers einx 0.4 adapters (`adapt_with_vmap`, `adapt_numpylike_reduce`, `adapt_numpylike_elementwise`), the backend families (`{framework}`, `.numpylike`, `.einsum`, `.vmap`, `arrayapi`), and solvers (`matches`, `solve_shapes`, `solve_axes`).
+- Covers einx 0.4 adapters (`adapt_with_vmap`, `adapt_numpylike_reduce`, `adapt_numpylike_elementwise`), the backend families (`{framework}`, `.numpylike`, `.einsum`, `.vmap`, `arrayapi`), and the expression solvers (`matches`, `solve_shapes`, `solve_axes`, including shape planning with `None` placeholders).
 - Migrates pre-0.4 code (`rearrange`, `keepdims`, `vmap`/`reduce`/`elementwise`, `arange`, `check`, implicit second inputs, `cse=`, `|`) to the 0.4 API.
 - Triages backend and shape errors, including the `einx.errors` class hierarchy, and validates rewrites with numerical-equivalence tests.
 

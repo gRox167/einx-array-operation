@@ -259,6 +259,44 @@ weight = lambda shape: np.random.normal(size=shape)
 x = einx.dot("... [c_in], [c_in] c_out -> ... c_out", x, weight, c_out=64)
 ```
 
+## Expression solvers
+
+Three functions evaluate an expression *without computing anything*: they only solve shapes and axis lengths. They take no `backend` argument, inspect tensors only through `.shape` (so any object with a shape works), and accept `None` in place of an unknown tensor — which makes them safe in validation code, configs and tests.
+
+| Call | Returns | Use it for |
+| --- | --- | --- |
+| `einx.matches(description, *tensors, **parameters)` | `bool` | cheap shape assertions |
+| `einx.solve_shapes(description, *tensors, **parameters)` | tuple of shapes, one per input | deriving or planning shapes |
+| `einx.solve_axes(description, *tensors, **parameters)` | `{axis_name: length}` | inspecting the length of every axis |
+
+`description` is a comma-separated list of **input** expressions — it must not contain `->` (that raises `SyntaxError`). Keyword constraints work exactly as in operations.
+
+```python
+import numpy as np
+import einx
+
+x = np.random.rand(3, 4)
+
+einx.matches("a b", x)                              # True
+einx.matches("a b c", x)                            # False (wrong rank)
+einx.solve_shapes("a b, c b a", x, None, c=3)       # ((3, 4), (3, 4, 3)): infer the unknown tensor
+einx.solve_axes("a b, c b a", x, None, c=3)         # {'a': 3, 'b': 4, 'c': 3}
+einx.solve_axes("a..., c a...", x, None, c=3)       # {'a': array([3, 4]), 'c': 3}
+einx.solve_shapes("a b, b c", None, None, a=3, b=4, c=5)   # ((3, 4), (4, 5)): no tensors needed
+```
+
+Rules and gotchas (verified on 0.4.3):
+
+- `None` may be passed for any or all tensors, so solvers double as a shape calculator before tensors exist, e.g. to size a factory or an output buffer.
+- Constraints are checked, not merely accepted: `einx.matches("a b", x, a=3)` is `True`, `a=4` is `False`, and `einx.solve_shapes` raises `AxisSizeError` on a conflict. Constraints must be integral — a float such as `a=3.0` (or `np.float64(3)`) does not match an axis of length `3`.
+- Brackets are allowed but ignored when solving: `einx.solve_axes("a [b] c", np.zeros((3, 4, 5)))` → `{'a': 3, 'b': 4, 'c': 5}`.
+- Axis compositions are solved as well, which makes the solvers usable to plan an unflatten: `einx.solve_axes("a (b c)", np.zeros((3, 8)), b=2)` → `{'a': 3, 'b': 2, 'c': 4}`.
+- Ellipsis axes are returned as arrays with one entry per repetition and accept tuple constraints: `einx.solve_axes("a b...", np.zeros((2, 3, 4)), b=(3, 4))` → `{'a': 2, 'b': array([3, 4], dtype=int32)}`.
+- **`einx.matches` returns `False` for every failure**, including malformed expressions (`"a (b"`), rank mismatches, and a stray `backend="numpy"` keyword, which it reads as an axis constraint named `backend`. Use `solve_shapes`/`solve_axes` when you need the real error (`backend=` there raises `ValueError: Values passed for axis names as constraints must have an integral type`).
+- Numeric and `1` axes work with `matches`/`solve_shapes` (`einx.matches("a b 3", np.zeros((3, 4, 3)))` is `True`; a length mismatch gives `False` / `AxisSizeError`), but **`solve_axes` cannot report them**: its result is keyed by axis name, so any unnamed axis makes it raise `ValueError: Maximum allowed dimension exceeded`, even with all other constraints supplied. Name the axis if you need its length.
+- Lists and tuples are not tensors here either (`einx.matches("a b", [[1, 2], [3, 4]])` is `False`); use `np.asarray` or anything exposing `.shape`.
+- `einx.solve` is an undocumented alias of `einx.solve_axes`; `einx.check` is deprecated (emits `DeprecationWarning`) — use `einx.id` or `einx.matches`.
+
 ## Pattern library
 
 ### Neural networks
@@ -480,6 +518,10 @@ For each einx expression in a patch:
 - https://einx.readthedocs.io/en/latest/api/operations.html
 - https://einx.readthedocs.io/en/latest/api/adapters.html
 - https://einx.readthedocs.io/en/latest/api/others.html
+- https://einx.readthedocs.io/en/latest/api/others/solvers.html
+- https://einx.readthedocs.io/en/latest/api/others/solvers/einx.solve_shapes.html
+- https://einx.readthedocs.io/en/latest/api/others/solvers/einx.solve_axes.html
+- https://einx.readthedocs.io/en/latest/api/others/solvers/einx.matches.html
 - https://github.com/fferflo/einx (source; release notes in `CHANGELOG.md`)
 
 The pre-0.4 doc paths (`gettingstarted/tutorial.html`, `more/why.html`, `more/examples.html`, `more/compiled.html`, `other/numpylike.html`, `other/vmap.html`) no longer exist and return 404.
